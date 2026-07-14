@@ -1,0 +1,29 @@
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.deepseek.com}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+    volumes:
+      - ../uploads:/app/uploads
+      - ../chroma_db:/app/chroma_db
+      - ../knowledge_base:/app/knowledge_base
+    restart: unless-stopped
+
+  streamlit:
+    image: python:3.12-slim
+    working_dir: /app
+    command: >
+      sh -c "pip install streamlit requests pandas && streamlit run frontend/app.py --server.port 8501 --server.address 0.0.0.0"
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    restart: unless-stopped
