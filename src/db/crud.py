@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional, List
 from loguru import logger
-from src.db.models import Conversation, AnalysisReport, get_session
+from src.db.models import Conversation, AnalysisReport, Feedback, get_session
 
 
 def save_conversation(
@@ -59,6 +59,28 @@ def save_report(
         )
         s.add(record)
         s.commit()
+        return record
+    finally:
+        s.close()
+
+
+def save_feedback(
+    session_id: str,
+    rating: int | None = None,
+    helpful: int | None = None,
+    comment: str = "",
+) -> Feedback:
+    s = get_session()
+    try:
+        record = Feedback(
+            session_id=session_id,
+            rating=rating,
+            helpful=helpful,
+            comment=comment,
+        )
+        s.add(record)
+        s.commit()
+        logger.info(f"Saved feedback: session={session_id}, rating={rating}, helpful={helpful}")
         return record
     finally:
         s.close()

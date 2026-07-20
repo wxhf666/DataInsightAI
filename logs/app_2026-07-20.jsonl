@@ -1,0 +1,56 @@
+{"time": "2026-07-20T16:10:33.127402+0800", "level": "INFO", "request_id": "46d045caa7fd", "session_id": "-", "agent": "", "message": "Saved upload: uploads\38d6b2fb1119\b1db13df3d5248deb4959d5651bcf13c_实验报告8-进度计划制定-马行运.docx", "elapsed": 0}
+{"time": "2026-07-20T16:10:33.282834+0800", "level": "INFO", "request_id": "46d045caa7fd", "session_id": "-", "agent": "", "message": "DOCX parsed: 63 paragraphs, 3468 chars, 1 tables", "elapsed": 0}
+{"time": "2026-07-20T16:10:33.282834+0800", "level": "INFO", "request_id": "46d045caa7fd", "session_id": "-", "agent": "", "message": "Document uploaded: b1db13df3d5248deb4959d5651bcf13c_实验报告8-进度计划制定-马行运.docx, type=docx, text=3468chars, tables=1", "elapsed": 0}
+{"time": "2026-07-20T16:10:44.404036+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Database engine initialized: sqlite:///app.db", "elapsed": 0}
+{"time": "2026-07-20T16:10:44.420219+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Processing chat: session=382342cdeb6a4c6182a2fbdf77a57a4d, query=这个文件讲了什么", "elapsed": 0}
+{"time": "2026-07-20T16:10:44.426041+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "=== INTENT NODE ===", "elapsed": 0}
+{"time": "2026-07-20T16:10:44.427066+0800", "level": "INFO", "request_id": "196e02717167", "session_id": "382342cdeb6a4c6182a2fbdf77a57a4d", "agent": "intent_agent", "message": "[intent_agent] Starting", "elapsed": 0}
+{"time": "2026-07-20T16:10:44.427066+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[intent_agent] Starting execution", "elapsed": 0}
+{"time": "2026-07-20T16:10:44.427066+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Calling LLM: deepseek-chat, messages count: 2", "elapsed": 0}
+{"time": "2026-07-20T16:10:46.665436+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "LLM response (2.25s): {"intent": "exploratory_analysis", "sub_tasks": ["数据概览", "列描述统计", "数据分布分析"], "reasoning": "用户询问'这个文件讲了什么'，属于对数据集整体内容的探索性了解，需要查看数据概览、列描述和分布情况。"}...", "elapsed": 0}
+{"time": "2026-07-20T16:10:46.665436+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[intent_agent] Intent: exploratory_analysis", "elapsed": 0}
+{"time": "2026-07-20T16:10:46.665436+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[intent_agent] Sub-tasks: ['数据概览', '列描述统计', '数据分布分析']", "elapsed": 0}
+{"time": "2026-07-20T16:10:46.665436+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[intent_agent] Execution complete", "elapsed": 0}
+{"time": "2026-07-20T16:10:46.666435+0800", "level": "INFO", "request_id": "196e02717167", "session_id": "382342cdeb6a4c6182a2fbdf77a57a4d", "agent": "intent_agent", "message": "[intent_agent] Completed in 2.25s", "elapsed": 2.25}
+{"time": "2026-07-20T16:10:46.666435+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "=== RETRIEVE NODE ===", "elapsed": 0}
+{"time": "2026-07-20T16:10:46.667435+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Loading embedding model from local cache: BAAI/bge-m3", "elapsed": 0}
+{"time": "2026-07-20T16:10:52.468949+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Embedding dimension: 1024", "elapsed": 0}
+{"time": "2026-07-20T16:10:54.423255+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Retrieved 1 docs for query: 这个文件讲了什么
+
+文档内容片段: 2027届本科毕业设计
+2026年3月
+教务处制
+摘 要
+随着高校社团数量与规模的持续扩大，传统人工管理模式的问题逐渐显露，一方面，纸质化流程导致信息传递滞后、审批", "elapsed": 0}
+{"time": "2026-07-20T16:10:54.425253+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "=== DOCUMENT NODE ===", "elapsed": 0}
+{"time": "2026-07-20T16:10:54.425253+0800", "level": "INFO", "request_id": "196e02717167", "session_id": "382342cdeb6a4c6182a2fbdf77a57a4d", "agent": "document_agent", "message": "[document_agent] Starting", "elapsed": 0}
+{"time": "2026-07-20T16:10:54.425253+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[document_agent] Starting execution", "elapsed": 0}
+{"time": "2026-07-20T16:10:54.425253+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Calling LLM: deepseek-chat, messages count: 2", "elapsed": 0}
+{"time": "2026-07-20T16:10:58.944882+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "LLM response (4.53s): 根据您提供的文档内容，该文件是一份 **《2027届本科毕业设计》** 文档，主题为 **“高校社团管理系统”** 的设计与实现。以下是对其核心内容的结构化摘要：
+
+### 一、背景与问题（第1段）
+- **现状**：高校社团数量与规模持续扩大，传统人工管理模式弊端显现。
+- **具体问题**：
+    - **纸质化流程**导致信息传递滞后、审批周期长。
+    - **活动信息分散**，学生参...", "elapsed": 0}
+{"time": "2026-07-20T16:10:58.944882+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[document_agent] Response length: 1154", "elapsed": 0}
+{"time": "2026-07-20T16:10:58.944882+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[document_agent] Execution complete", "elapsed": 0}
+{"time": "2026-07-20T16:10:58.944882+0800", "level": "INFO", "request_id": "196e02717167", "session_id": "382342cdeb6a4c6182a2fbdf77a57a4d", "agent": "document_agent", "message": "[document_agent] Completed in 4.53s", "elapsed": 4.531}
+{"time": "2026-07-20T16:10:58.945879+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "=== REPORT NODE ===", "elapsed": 0}
+{"time": "2026-07-20T16:10:58.945879+0800", "level": "INFO", "request_id": "196e02717167", "session_id": "382342cdeb6a4c6182a2fbdf77a57a4d", "agent": "reporter_agent", "message": "[reporter_agent] Starting", "elapsed": 0}
+{"time": "2026-07-20T16:10:58.945879+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[reporter_agent] Starting execution", "elapsed": 0}
+{"time": "2026-07-20T16:10:58.945879+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Calling LLM: deepseek-chat, messages count: 2", "elapsed": 0}
+{"time": "2026-07-20T16:11:11.059548+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "LLM response (12.11s): 好的，作为数据分析报告撰写专家，我将根据您提供的分析结果，为您生成一份专业的 Markdown 格式报告。
+
+---
+
+## **《2027届本科毕业设计：高校社团管理系统》分析报告**
+
+### **1. 概述**
+
+本报告旨在对一份题为《2027届本科毕业设计：高校社团管理系统》的文档进行深度分析与结构化解读。该文档详细阐述了一个基于现代Web技术栈的**高校社团管理系统**的设计、实现与价值...", "elapsed": 0}
+{"time": "2026-07-20T16:11:11.059548+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[reporter_agent] Report generated, length: 2623", "elapsed": 0}
+{"time": "2026-07-20T16:11:11.059548+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "[reporter_agent] Execution complete", "elapsed": 0}
+{"time": "2026-07-20T16:11:11.059548+0800", "level": "INFO", "request_id": "196e02717167", "session_id": "382342cdeb6a4c6182a2fbdf77a57a4d", "agent": "reporter_agent", "message": "[reporter_agent] Completed in 12.11s", "elapsed": 12.11}
+{"time": "2026-07-20T16:11:11.060552+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "=== FINALIZE NODE ===", "elapsed": 0}
+{"time": "2026-07-20T16:11:11.067522+0800", "level": "INFO", "request_id": "90a8c53c651c", "session_id": "-", "agent": "", "message": "Saved conversation: 382342cdeb6a4c6182a2fbdf77a57a4d", "elapsed": 0}

@@ -1,13 +1,26 @@
+"""数据库初始化脚本——使用 Alembic 迁移替代直接建表。"""
 from __future__ import annotations
 
+import subprocess
 import sys
-import os
+from pathlib import Path
+from loguru import logger
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from src.db.models import get_engine, Base
+def main():
+    project_root = Path(__file__).parent.parent
+    logger.info("Running Alembic migrations...")
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=str(project_root),
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        logger.error(f"Migration failed:\n{result.stderr}")
+        sys.exit(1)
+    logger.info(f"Migration complete:\n{result.stdout}")
+
 
 if __name__ == "__main__":
-    engine = get_engine()
-    Base.metadata.create_all(engine)
-    print("Database initialized successfully.")
+    main()

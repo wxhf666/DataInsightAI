@@ -53,10 +53,10 @@ python scripts/build_knowledge_base.py
 uvicorn src.main:app --reload --port 8000
 
 # 终端 2: 启动前端
-streamlit run frontend/app.py --server.port 8501
+streamlit run frontend/app.py --server.port 8600
 ```
 
-访问 http://localhost:8501
+访问 http://localhost:8600
 
 ## Docker 启动
 

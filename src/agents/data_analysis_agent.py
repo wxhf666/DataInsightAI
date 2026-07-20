@@ -15,6 +15,28 @@ class DataAnalysisAgent(BaseAgent):
     MAX_RETRIES = 3
 
     async def execute(self, state: dict[str, Any]) -> dict[str, Any]:
+        """标准入口——3 次尝试，每次失败后给 LLM 传入错误信息重试。"""
+        return await self._execute_internal(state, retry_level=0)
+
+    async def execute_with_retry(
+        self, state: dict[str, Any], retry_level: int = 0
+    ) -> dict[str, Any]:
+        """带降级策略的入口——Planner 调度时使用。
+
+        三级策略：
+        Level 0: 正常重试（传入错误，让 LLM 修正）
+        Level 1: 简化分析（使用更简单的 prompt，降低复杂度）
+        Level 2: 降级输出（返回统计数据摘要）
+        """
+        if retry_level >= 2:
+            # Level 3: 最终降级——返回原始数据摘要
+            return self._fallback_summary(state)
+
+        return await self._execute_internal(state, retry_level=retry_level)
+
+    async def _execute_internal(
+        self, state: dict[str, Any], retry_level: int = 0
+    ) -> dict[str, Any]:
         self.log_start(state)
 
         user_query = state.get("user_query", "")
@@ -22,7 +44,9 @@ class DataAnalysisAgent(BaseAgent):
         filepath = state.get("filepath", "")
         rag_context = state.get("rag_context", "")
 
-        prompt = SYSTEM_PROMPTS["data_analysis_agent"].format(
+        # Level 1: 使用简化 prompt
+        prompt_key = "simplified_analysis" if retry_level >= 1 else "data_analysis_agent"
+        prompt = SYSTEM_PROMPTS[prompt_key].format(
             schema=json.dumps(schema_info, ensure_ascii=False, indent=2),
             question=user_query,
             rag_context=rag_context or "无相关知识",
@@ -69,6 +93,27 @@ class DataAnalysisAgent(BaseAgent):
             "analysis_results": results,
             "analysis_success": bool(results or outputs),
         }
+
+    def _fallback_summary(self, state: dict[str, Any]) -> dict[str, Any]:
+        """最终降级：返回数据基本统计信息。"""
+        try:
+            import pandas as pd
+            df = pd.read_csv(state["filepath"])
+            desc = df.describe(include="all").to_string()
+            return {
+                "analysis_code": "# fallback summary",
+                "analysis_output": f"数据基本统计（自动降级输出）:\n行数: {len(df)}\n列数: {len(df.columns)}\n\n{desc[:2000]}",
+                "analysis_results": {},
+                "analysis_success": True,
+            }
+        except Exception as e:
+            logger.error(f"Fallback summary failed: {e}")
+            return {
+                "analysis_code": "",
+                "analysis_output": f"AI 自动分析未能完成。请查看原始数据。错误: {e}",
+                "analysis_results": {},
+                "analysis_success": False,
+            }
 
     @staticmethod
     def _extract_code(text: str) -> str:

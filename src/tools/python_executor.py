@@ -54,6 +54,9 @@ class PythonExecutor:
         return result
 
     async def _run_subprocess(self, script_path: str) -> dict[str, Any]:
+        import signal
+
+        proc = None
         try:
             env = os.environ.copy()
             env["PYTHONIOENCODING"] = "utf-8"
@@ -64,6 +67,7 @@ class PythonExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=env,
+                start_new_session=True,  # 创建新进程组，便于超时时 kill 整棵进程树
             )
 
             stdout, stderr = await asyncio.wait_for(
@@ -85,11 +89,22 @@ class PythonExecutor:
                 "results": user_results,
             }
         except asyncio.TimeoutError:
+            # 超时：kill 整个进程组，确保不留孤儿进程
+            if proc is not None:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    pass
             logger.error(f"Script execution timed out ({settings.sandbox_timeout}s)")
             return {"success": False, "stdout": "", "stderr": "Execution timed out"}
         except Exception as e:
             import traceback
             logger.error(f"Execution error: {e}\n{traceback.format_exc()}")
+            if proc is not None:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    pass
             return {"success": False, "stdout": "", "stderr": str(e)}
 
     @staticmethod

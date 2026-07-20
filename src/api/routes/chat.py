@@ -1,16 +1,19 @@
+"""对话接口：同步 + SSE 流式，支持对话历史注入。"""
 from __future__ import annotations
 
 import uuid
 import json
 import asyncio
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from loguru import logger
 from src.orchestrator.graph import analysis_graph
 from src.orchestrator.state import AgentState
-from src.db.crud import save_conversation, save_report
+from src.db.crud import save_conversation, save_report, get_conversation_history, save_feedback
 from src.rag.retriever import retriever
+from src.utils.metrics import analysis_duration, active_analyses
+import time
 
 
 class ChatRequest(BaseModel):
@@ -18,6 +21,12 @@ class ChatRequest(BaseModel):
     filepath: str = ""
     schema_info: dict = {}
     session_id: str = ""
+    is_document: bool = False
+    document_text: str = ""
+    document_tables: str = ""
+    doc_info: dict = {}
+    is_resume: bool = False
+    jd_text: str = ""
 
 
 class ChatResponse(BaseModel):
@@ -27,24 +36,48 @@ class ChatResponse(BaseModel):
     report_markdown: str = ""
 
 
+class ApproveRequest(BaseModel):
+    """用户确认分析计划。"""
+    session_id: str
+    approved: bool = True
+    modifications: str = ""  # 用户对计划的修改意见
+
+
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
-@router.post("", response_model=ChatResponse)
-async def chat(request: ChatRequest):
-    if not request.query.strip():
-        raise HTTPException(status_code=400, detail="Query cannot be empty")
-
+def _build_initial_state(request: ChatRequest) -> AgentState:
+    """构造初始 AgentState，注入对话历史。"""
     session_id = request.session_id or uuid.uuid4().hex
 
-    initial_state: AgentState = {
+    # 加载历史对话
+    history = get_conversation_history(session_id, limit=10)
+    conversation_history = []
+    for h in reversed(history):
+        conversation_history.append({"role": "user", "content": h.user_query})
+        if h.response:
+            conversation_history.append({"role": "assistant", "content": h.response[:1000]})
+
+    return {
+        "request_id": uuid.uuid4().hex[:12],
+        "session_id": session_id,
         "user_query": request.query,
         "filepath": request.filepath,
         "schema_info": request.schema_info,
         "rag_context": "",
+        "conversation_history": conversation_history,
+        "is_document": request.is_document,
+        "document_text": request.document_text,
+        "document_tables": request.document_tables,
+        "doc_info": request.doc_info,
+        "is_resume": request.is_resume,
+        "jd_text": request.jd_text,
         "intent": "",
         "sub_tasks": [],
         "intent_reasoning": "",
+        "task_plan": [],
+        "task_results": {},
+        "pending_approval": False,
         "analysis_code": "",
         "analysis_output": "",
         "analysis_results": {},
@@ -53,24 +86,49 @@ async def chat(request: ChatRequest):
         "sql_columns": [],
         "sql_results": [],
         "sql_success": False,
+        "verified": False,
+        "verify_issues": [],
+        "verify_confidence": 0.0,
         "report_markdown": "",
         "report_generated": False,
         "charts": [],
         "error": None,
         "final_response": "",
+        "trace_timings": {},
     }
 
-    logger.info(f"Processing chat request: session={session_id}, query={request.query[:100]}")
-    result = await analysis_graph.ainvoke(initial_state)
 
+@router.post("", response_model=ChatResponse)
+async def chat(request: ChatRequest):
+    if not request.query.strip():
+        raise HTTPException(status_code=400, detail="Query cannot be empty")
+
+    initial_state = _build_initial_state(request)
+    session_id = initial_state["session_id"]
+
+    logger.info(f"Processing chat: session={session_id}, query={request.query[:100]}")
+    active_analyses.inc()
+    start = time.monotonic()
+
+    try:
+        result = await analysis_graph.ainvoke(initial_state)
+    except Exception as e:
+        logger.error(f"Analysis failed: {e}")
+        active_analyses.dec()
+        raise HTTPException(status_code=500, detail=str(e))
+
+    elapsed = time.monotonic() - start
     final_response = result.get("final_response", "处理完成")
     intent = result.get("intent", "")
+
+    analysis_duration.labels(intent=intent).observe(elapsed)
 
     save_conversation(
         session_id=session_id,
         user_query=request.query,
         intent=intent,
         response=final_response,
+        metadata={"elapsed": round(elapsed, 2), "timings": result.get("trace_timings", {})},
     )
 
     if result.get("report_markdown"):
@@ -93,32 +151,13 @@ async def chat_stream(request: ChatRequest):
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
-    session_id = request.session_id or uuid.uuid4().hex
-
-    initial_state: AgentState = {
-        "user_query": request.query,
-        "filepath": request.filepath,
-        "schema_info": request.schema_info,
-        "rag_context": "",
-        "intent": "",
-        "sub_tasks": [],
-        "intent_reasoning": "",
-        "analysis_code": "",
-        "analysis_output": "",
-        "analysis_results": {},
-        "analysis_success": False,
-        "sql_query": "",
-        "sql_columns": [],
-        "sql_results": [],
-        "sql_success": False,
-        "report_markdown": "",
-        "report_generated": False,
-        "charts": [],
-        "error": None,
-        "final_response": "",
-    }
+    initial_state = _build_initial_state(request)
+    session_id = initial_state["session_id"]
+    active_analyses.inc()
+    start = time.monotonic()
 
     async def event_generator():
+        nonlocal start
         yield f"data: {json.dumps({'type': 'session', 'session_id': session_id}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'status', 'message': '开始分析...'}, ensure_ascii=False)}\n\n"
 
@@ -126,7 +165,10 @@ async def chat_stream(request: ChatRequest):
             result = await analysis_graph.ainvoke(initial_state)
 
             if result.get("intent"):
-                yield f"data: {json.dumps({'type': 'intent', 'intent': result['intent'], 'reasoning': result.get('intent_reasoning', '')}, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps({'type': 'intent', 'intent': result['intent'], 'reasoning': result.get('intent_reasoning', ''), 'sub_tasks': result.get('sub_tasks', [])}, ensure_ascii=False)}\n\n"
+
+            if result.get("task_plan"):
+                yield f"data: {json.dumps({'type': 'plan', 'tasks': result['task_plan']}, ensure_ascii=False)}\n\n"
 
             if result.get("analysis_output"):
                 yield f"data: {json.dumps({'type': 'analysis_result', 'output': result['analysis_output'][:3000]}, ensure_ascii=False)}\n\n"
@@ -134,23 +176,35 @@ async def chat_stream(request: ChatRequest):
             if result.get("sql_results"):
                 yield f"data: {json.dumps({'type': 'sql_result', 'columns': result['sql_columns'], 'rows': result['sql_results'][:100]}, ensure_ascii=False)}\n\n"
 
+            if result.get("verify_issues"):
+                yield f"data: {json.dumps({'type': 'verify', 'verified': result.get('verified'), 'confidence': result.get('verify_confidence', 0), 'issues': result['verify_issues']}, ensure_ascii=False)}\n\n"
+
+            if result.get("charts"):
+                yield f"data: {json.dumps({'type': 'charts', 'charts': result['charts']}, ensure_ascii=False)}\n\n"
+
             if result.get("report_markdown"):
                 yield f"data: {json.dumps({'type': 'report', 'markdown': result['report_markdown']}, ensure_ascii=False)}\n\n"
 
             final_response = result.get("final_response", "处理完成")
+            elapsed = time.monotonic() - start
+            analysis_duration.labels(intent=result.get("intent", "unknown")).observe(elapsed)
+
             save_conversation(
                 session_id=session_id,
                 user_query=request.query,
                 intent=result.get("intent", ""),
                 response=final_response,
+                metadata={"elapsed": round(elapsed, 2), "timings": result.get("trace_timings", {})},
             )
 
-            yield f"data: {json.dumps({'type': 'final', 'response': final_response}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'final', 'response': final_response, 'timings': result.get('trace_timings', {})}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
         except Exception as e:
             logger.error(f"Stream error: {e}")
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)}, ensure_ascii=False)}\n\n"
+        finally:
+            active_analyses.dec()
 
     return StreamingResponse(
         event_generator(),
@@ -161,3 +215,27 @@ async def chat_stream(request: ChatRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# ── 反馈 API ──────────────────────────────────────────
+
+class FeedbackRequest(BaseModel):
+    session_id: str
+    rating: int | None = None   # 1-5
+    helpful: int | None = None  # 1/0
+    comment: str = ""
+
+
+@router.post("/feedback")
+async def submit_feedback(request: FeedbackRequest):
+    """用户提交分析反馈（👍/👎 + 评分 + 文字）。"""
+    if not request.session_id:
+        raise HTTPException(status_code=400, detail="session_id required")
+
+    save_feedback(
+        session_id=request.session_id,
+        rating=request.rating,
+        helpful=request.helpful,
+        comment=request.comment,
+    )
+    return {"status": "ok", "message": "Feedback saved"}

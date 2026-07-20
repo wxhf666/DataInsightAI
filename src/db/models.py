@@ -31,6 +31,20 @@ class AnalysisReport(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class Feedback(Base):
+    """用户反馈——用于评估分析质量。"""
+    __tablename__ = "feedbacks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(String(64), index=True, nullable=False)
+    rating = Column(Integer)            # 1-5 星评分
+    helpful = Column(Integer)           # 1=有帮助, 0=无帮助, NULL=未评价
+    comment = Column(Text)              # 用户文字反馈
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+from src.config import get_settings
+
 _engine = None
 _SessionLocal = None
 
@@ -38,14 +52,22 @@ _SessionLocal = None
 def get_engine():
     global _engine
     if _engine is None:
-        _engine = create_engine("sqlite:///app.db", echo=False)
-        Base.metadata.create_all(_engine)
-        logger.info("Database initialized")
+        settings = get_settings()
+        engine_kwargs = {
+            "echo": False,
+            "pool_size": 5,
+            "max_overflow": 10,
+            "pool_pre_ping": True,
+        }
+        if "sqlite" in settings.database_url:
+            engine_kwargs["connect_args"] = {"check_same_thread": False}
+        _engine = create_engine(settings.database_url, **engine_kwargs)
+        logger.info(f"Database engine initialized: {settings.database_url}")
     return _engine
 
 
 def get_session():
     global _SessionLocal
     if _SessionLocal is None:
-        _SessionLocal = sessionmaker(bind=get_engine())
+        _SessionLocal = sessionmaker(bind=get_engine(), expire_on_commit=False)
     return _SessionLocal()

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "eval_001",
+    "query": "计算各品类销售额占比",
+    "data": "data/synth_ecommerce.csv",
+    "expected_intent": "specific_query",
+    "expected_keywords": ["占比", "%", "品类"],
+    "difficulty": "easy"
+  },
+  {
+    "id": "eval_002",
+    "query": "找出销售额最高的前5个产品",
+    "data": "data/synth_ecommerce.csv",
+    "expected_intent": "specific_query",
+    "expected_keywords": ["前5", "最高", "排序"],
+    "difficulty": "easy"
+  },
+  {
+    "id": "eval_003",
+    "query": "分析用户年龄和消费金额之间的相关性",
+    "data": "data/synth_user_analytics.csv",
+    "expected_intent": "correlation_analysis",
+    "expected_keywords": ["相关性", "相关系数", "年龄"],
+    "difficulty": "medium"
+  },
+  {
+    "id": "eval_004",
+    "query": "检测数据中的异常交易",
+    "data": "data/synth_finance.csv",
+    "expected_intent": "anomaly_detection",
+    "expected_keywords": ["异常", "离群", "IQR"],
+    "difficulty": "medium"
+  },
+  {
+    "id": "eval_005",
+    "query": "对数据进行探索性分析，包括统计描述和分布",
+    "data": "data/synth_hr.csv",
+    "expected_intent": "exploratory_analysis",
+    "expected_keywords": ["describe", "统计", "分布", "缺失"],
+    "difficulty": "easy"
+  },
+  {
+    "id": "eval_006",
+    "query": "预测下个季度的销售额",
+    "data": "data/synth_ecommerce.csv",
+    "expected_intent": "prediction",
+    "expected_keywords": ["预测", "模型", "趋势"],
+    "difficulty": "hard"
+  },
+  {
+    "id": "eval_007",
+    "query": "画出每月销售额的趋势图",
+    "data": "data/synth_ecommerce.csv",
+    "expected_intent": "visualization",
+    "expected_keywords": ["趋势图", "图表", "可视化"],
+    "difficulty": "easy"
+  },
+  {
+    "id": "eval_008",
+    "query": "按部门统计平均薪资并画柱状图",
+    "data": "data/synth_hr.csv",
+    "expected_intent": "specific_query",
+    "expected_keywords": ["平均", "部门", "柱状图", "薪资"],
+    "difficulty": "medium"
+  }
+]
