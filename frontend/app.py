@@ -94,6 +94,9 @@ def send_chat(query: str, filepath: str, schema_info: dict,
         )
         if resp.status_code == 200:
             return resp.json()
+        elif resp.status_code == 202:
+            # v2.1: 异步任务模式，返回 task_id
+            return resp.json()
         else:
             st.error(f"分析失败: {resp.text}")
             return None
@@ -102,6 +105,132 @@ def send_chat(query: str, filepath: str, schema_info: dict,
         return None
     except requests.Timeout:
         st.error("分析超时，数据量过大或 LLM 响应慢，请简化问题重试")
+        return None
+
+
+def get_task_status(task_id: str) -> dict | None:
+    """v2.1: 轮询任务状态。"""
+    try:
+        resp = requests.get(f"{API_BASE}/task/{task_id}", timeout=10)
+        if resp.status_code == 200:
+            return resp.json()
+        return None
+    except Exception:
+        return None
+
+
+def cancel_task(task_id: str) -> bool:
+    """v2.1: 取消正在执行的任务。"""
+    try:
+        resp = requests.post(f"{API_BASE}/task/{task_id}/cancel", timeout=10)
+        return resp.status_code == 200
+    except Exception:
+        return False
+
+
+def submit_and_wait(query: str, filepath: str, schema_info: dict,
+                    is_document: bool = False,
+                    document_text: str = "", document_tables: str = "",
+                    doc_info: dict | None = None,
+                    is_resume: bool = False, jd_text: str = "",
+                    status_container=None) -> dict | None:
+    """v2.1: 提交任务 → 轮询等待 → 返回最终结果。
+    优先走异步模式（Redis 可用时），fallback 同步模式。
+    """
+    # 1. 提交
+    response = send_chat(query, filepath, schema_info,
+                         is_document, document_text, document_tables,
+                         doc_info, is_resume, jd_text)
+    if response is None:
+        return None
+
+    # 2. 检查是否是异步模式（有 task_id 且状态不是 completed）
+    task_id = response.get("task_id", "")
+    task_status = response.get("status", "")
+
+    if task_status == "completed":
+        # 同步 fallback 模式：直接返回（需要再查一次 task）
+        return response
+
+    if not task_id or task_status != "queued":
+        return response
+
+    # 3. 异步模式：轮询等待
+    import time as _time
+    progress_bar = None
+    cancel_placeholder = None
+
+    if status_container:
+        progress_bar = status_container.empty()
+        cancel_placeholder = status_container.empty()
+
+    cancelled = False
+    try:
+        for i in range(150):  # 最多等 5 分钟（150 × 2s）
+            # 检查取消
+            if cancel_placeholder and cancel_placeholder.button(
+                "⏹️ 取消分析", key=f"cancel_{task_id}",
+                help="取消当前正在执行的分析任务"
+            ):
+                cancel_task(task_id)
+                cancelled = True
+                break
+
+            task = get_task_status(task_id)
+            if task is None:
+                _time.sleep(2)
+                continue
+
+            status = task.get("status", "")
+            current_node = task.get("current_node", "")
+            progress = task.get("progress", 0)
+
+            # 更新进度条
+            node_labels = {
+                "intent": "🔍 理解意图中...",
+                "retrieve": "📚 检索知识库...",
+                "plan": "📋 规划分析步骤...",
+                "executor": "⚙️ 执行分析...",
+                "verify": "✅ 验证结果...",
+                "analysis": "📊 数据分析中...",
+                "sql": "🗄️ SQL 查询中...",
+                "document": "📄 文档分析中...",
+                "resume": "📄 简历评审中...",
+                "report": "📝 生成报告...",
+                "finalize": "📦 组装结果...",
+            }
+            label = node_labels.get(current_node, f"⏳ {current_node}" if current_node else "🤔 分析中...")
+
+            if progress_bar:
+                progress_bar.progress(progress, label)
+
+            if status == "completed":
+                if progress_bar:
+                    progress_bar.progress(1.0, "✅ 分析完成")
+                return {"response": task.get("result", {}).get("final_response", ""),
+                        "intent": task.get("intent", ""),
+                        "status": "completed",
+                        "task_id": task_id}
+            elif status == "failed":
+                error = task.get("error", "未知错误")
+                st.error(f"❌ 分析失败: {error}")
+                return None
+            elif status == "cancelled":
+                st.info("🚫 任务已取消")
+                return None
+
+            _time.sleep(2)
+
+        st.warning("⏰ 分析超时（超过 5 分钟），请简化问题重试")
+        return None
+
+    finally:
+        if progress_bar:
+            progress_bar.empty()
+        if cancel_placeholder:
+            cancel_placeholder.empty()
+
+    if cancelled:
         return None
 
 
@@ -322,7 +451,7 @@ if prompt:
                         unsafe_allow_html=True,
                     )
                     doc = info.get("doc_info", {})
-                    result = send_chat(
+                    result = submit_and_wait(
                         prompt, info['filepath'], info['schema'],
                         is_document=True,
                         document_text=doc.get("text_preview", ""),
@@ -330,6 +459,7 @@ if prompt:
                         doc_info=doc,
                         is_resume=True,
                         jd_text=st.session_state.jd_text,
+                        status_container=status_container,
                     )
                 elif info.get("is_document"):
                     status_container.markdown(
@@ -337,19 +467,21 @@ if prompt:
                         unsafe_allow_html=True,
                     )
                     doc = info.get("doc_info", {})
-                    result = send_chat(
+                    result = submit_and_wait(
                         prompt, info['filepath'], info['schema'],
                         is_document=True,
                         document_text=doc.get("text_preview", ""),
                         document_tables=f"表格数: {doc.get('table_count', 0)}, 行数: {doc.get('table_rows', 0)}",
                         doc_info=doc,
+                        status_container=status_container,
                     )
                 else:
                     status_container.markdown(
                         '<div class="status-box">🔍 正在理解意图 → 规划任务 → 执行分析 → 生成报告...</div>',
                         unsafe_allow_html=True,
                     )
-                    result = send_chat(prompt, info['filepath'], info['schema'])
+                    result = submit_and_wait(prompt, info['filepath'], info['schema'],
+                                             status_container=status_container)
 
             status_container.empty()
 

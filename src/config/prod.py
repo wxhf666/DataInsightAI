@@ -22,6 +22,13 @@ class ProdSettings(Settings):
             raise ValueError("openai_api_key must be set in production")
         return v
 
+    @field_validator("redis_url")
+    @classmethod
+    def require_redis(cls, v: str) -> str:
+        if not v:
+            raise ValueError("redis_url must be set in production")
+        return v
+
     @field_validator("api_keys")
     @classmethod
     def require_api_keys(cls, v: str) -> str:

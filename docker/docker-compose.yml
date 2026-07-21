@@ -1,6 +1,38 @@
 version: "3.9"
 
 services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    command: python -m src.tasks.worker
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.deepseek.com}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ../uploads:/app/uploads
+      - ../chroma_db:/app/chroma_db
+      - ../knowledge_base:/app/knowledge_base
+    restart: unless-stopped
+
   api:
     build:
       context: ..
@@ -8,6 +40,7 @@ services:
     ports:
       - "8000:8000"
     environment:
+      - REDIS_URL=redis://redis:6379/0
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.deepseek.com}
       - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
@@ -15,6 +48,9 @@ services:
       - ../uploads:/app/uploads
       - ../chroma_db:/app/chroma_db
       - ../knowledge_base:/app/knowledge_base
+    depends_on:
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   streamlit:
@@ -27,3 +63,6 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+
+volumes:
+  redis_data:

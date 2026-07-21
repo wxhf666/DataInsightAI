@@ -27,8 +27,15 @@ class Settings(BaseSettings):
     # ── Database ─────────────────────────────────────────
     database_url: str = "sqlite:///app.db"
 
-    # ── Redis (Phase 4 限流 / 缓存) ─────────────────────
-    redis_url: str = ""
+    # ── Redis / Task Queue ──────────────────────────────
+    redis_url: str = "redis://localhost:6379/0"
+    redis_max_connections: int = 20
+    redis_socket_timeout: float = 5.0
+    arq_queue_name: str = "data_insight:queue"
+    arq_job_timeout: int = 600
+    arq_retry_attempts: int = 1
+    checkpoint_ttl: int = 86400
+    task_result_ttl: int = 3600
 
     # ── Server ───────────────────────────────────────────
     api_host: str = "0.0.0.0"
@@ -51,6 +58,10 @@ class Settings(BaseSettings):
     # ── Auth (Phase 6) ───────────────────────────────────
     api_keys: str = ""  # 逗号分隔的有效 API Key 列表
     auth_enabled: bool = False
+
+    # ── Rate Limit ───────────────────────────────────────
+    rate_limit_max_requests: int = 20
+    rate_limit_window_seconds: int = 60
 
     # ── Context ──────────────────────────────────────────
     max_conversation_history: int = 10

@@ -57,6 +57,11 @@ class AgentState(TypedDict, total=False):
     report_markdown: str
     report_generated: bool
 
+    # ── Task Queue ────────────────────────────────────
+    task_id: str
+    verify_iteration_count: int
+    max_verify_iterations: int
+
     # ── Output ────────────────────────────────────────
     charts: list[dict[str, str]]
     error: Optional[str]

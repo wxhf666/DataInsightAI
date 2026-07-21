@@ -1,4 +1,4 @@
-"""对话接口：同步 + SSE 流式，支持对话历史注入。"""
+"""对话接口：异步任务提交 + 状态查询 + SSE 流式 + 反馈。"""
 from __future__ import annotations
 
 import uuid
@@ -8,11 +8,17 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from loguru import logger
+from arq import ArqRedis
+from arq.connections import create_pool
+
 from src.orchestrator.graph import analysis_graph
 from src.orchestrator.state import AgentState
 from src.db.crud import save_conversation, save_report, get_conversation_history, save_feedback
 from src.rag.retriever import retriever
 from src.utils.metrics import analysis_duration, active_analyses
+from src.tasks.models import TaskSubmitResponse
+from src.tasks.manager import task_manager
+from src.config import get_settings
 import time
 
 
@@ -98,15 +104,63 @@ def _build_initial_state(request: ChatRequest) -> AgentState:
     }
 
 
-@router.post("", response_model=ChatResponse)
+# ── arq pool (lazy init) ──────────────────────────────
+
+_arq_pool: ArqRedis | None = None
+
+
+async def _get_arq() -> ArqRedis | None:
+    """懒加载 arq Redis 连接池。"""
+    global _arq_pool
+    if _arq_pool is None:
+        settings = get_settings()
+        if settings.redis_url:
+            try:
+                _arq_pool = await create_pool(settings.redis_url)
+                logger.info("arq pool connected")
+            except Exception as e:
+                logger.warning(f"arq pool failed: {e}. Async tasks disabled, falling back to sync.")
+                _arq_pool = None
+    return _arq_pool
+
+
+# ── POST /chat (v2.1: 异步任务提交) ──────────────────
+
+@router.post("")
 async def chat(request: ChatRequest):
+    """提交分析任务。v2.1: 异步任务模式，立即返回 task_id。"""
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
     initial_state = _build_initial_state(request)
     session_id = initial_state["session_id"]
 
-    logger.info(f"Processing chat: session={session_id}, query={request.query[:100]}")
+    # 尝试异步任务模式
+    arq = await _get_arq()
+    if arq is not None:
+        # ── Async: 提交任务到 arq 队列 ──
+        task_id = await task_manager.create_task(
+            session_id=session_id,
+            user_query=request.query,
+            initial_state=initial_state,
+        )
+
+        await arq.enqueue_job(
+            "execute_analysis_job",
+            task_id,
+            initial_state,
+            _job_id=task_id,
+        )
+
+        logger.info(f"Task enqueued: {task_id} (session={session_id})")
+        return TaskSubmitResponse(
+            task_id=task_id,
+            status="queued",
+            session_id=session_id,
+        )
+
+    # ── Fallback: 同步模式（Redis 不可用时） ──
+    logger.info(f"Processing chat (sync fallback): session={session_id}")
     active_analyses.inc()
     start = time.monotonic()
 
@@ -138,16 +192,22 @@ async def chat(request: ChatRequest):
             report_markdown=result["report_markdown"],
         )
 
-    return ChatResponse(
-        session_id=session_id,
-        response=final_response,
-        intent=intent,
-        report_markdown=result.get("report_markdown", ""),
-    )
+    active_analyses.dec()
+
+    # Sync fallback 返回旧格式以兼容前端
+    return {
+        "session_id": session_id,
+        "response": final_response,
+        "intent": intent,
+        "report_markdown": result.get("report_markdown", ""),
+        "status": "completed",
+        "task_id": f"sync_{session_id[:8]}",
+    }
 
 
 @router.post("/stream")
 async def chat_stream(request: ChatRequest):
+    """SSE 流式分析（兼容旧接口）。"""
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 

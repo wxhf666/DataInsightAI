@@ -1,11 +1,15 @@
-"""LangGraph 工作流编排——包含 Plan → Execute → Verify 三轮转。"""
+"""LangGraph 工作流编排——包含 Plan → Execute → Verify 三轮转。
+v2.1: 支持 checkpoint wrapper + verify 循环上限 + 任务取消检查。
+"""
 from __future__ import annotations
 
 import json
 import asyncio
-from typing import Literal
+from typing import Literal, Callable, Optional
 from loguru import logger
 from langgraph.graph import StateGraph, END
+from redis.asyncio import Redis
+
 from src.orchestrator.state import AgentState
 from src.agents.intent_agent import IntentAgent
 from src.agents.planner_agent import PlannerAgent
@@ -18,7 +22,14 @@ from src.agents.resume_agent import ResumeAgent
 from src.rag.retriever import retriever
 from src.tools.registry import get_tool_func
 from src.utils.metrics import analysis_requests, analysis_duration, active_analyses, code_execution_errors
+from src.tasks.checkpoint import save_checkpoint, check_cancelled
+from src.tasks.progress import publish_progress, calc_progress
+from src.tasks.manager import task_manager
+from src.db.redis_client import get_redis
 import time
+
+# ── 常量 ──────────────────────────────────────────────────────
+MAX_VERIFY_RETRIES = 3
 
 
 # ── Agent 实例 ──────────────────────────────────────────────
@@ -83,6 +94,14 @@ async def executor_node(state: AgentState) -> dict:
 
     # 最多重试所有未完成任务的轮数
     for _round in range(3):
+        # v2.1: 每轮开始前检查取消标志
+        task_id = state.get("task_id", "")
+        if task_id:
+            try:
+                await check_cancelled(task_id)
+            except Exception:
+                raise
+
         remaining = [t for t in tasks if t["id"] not in executed]
         if not remaining:
             break
@@ -177,9 +196,12 @@ async def sql_node(state: AgentState) -> dict:
 
 
 async def verify_node(state: AgentState) -> dict:
-    """LLM 验证分析结果是否满足需求。"""
+    """LLM 验证分析结果是否满足需求。v2.1: 增加 verify 循环计数器。"""
     logger.info("=== VERIFY NODE ===")
+    count = state.get("verify_iteration_count", 0) + 1
+    logger.info(f"Verify iteration: {count}/{state.get('max_verify_iterations', MAX_VERIFY_RETRIES)}")
     result = await verify_agent.execute_with_trace(dict(state))
+    result["verify_iteration_count"] = count
     return result
 
 
@@ -312,12 +334,20 @@ def route_after_executor(state: AgentState) -> Literal["verify", "report"]:
 
 
 def route_after_verify(state: AgentState) -> Literal["report", "executor"]:
-    """验证不通过 → 重新执行；通过 → 报告。"""
+    """验证不通过 → 重新执行；通过 → 报告。v2.1: 上限保护。"""
     if state.get("verified") or state.get("verify_confidence", 0) >= 0.7:
         return "report"
+
+    # v2.1: 达到最大验证次数 → 强制进 report
+    max_iter = state.get("max_verify_iterations", MAX_VERIFY_RETRIES)
+    count = state.get("verify_iteration_count", 0)
+    if count >= max_iter:
+        logger.warning(f"Max verify iterations ({max_iter}) reached, proceeding to report")
+        return "report"
+
     # 验证失败，回退到 executor 重新执行
     if state.get("verify_fix_suggestion"):
-        logger.info("Verification failed, retrying execution with fix suggestion")
+        logger.info(f"Verification failed (attempt {count}/{max_iter}), retrying execution")
         return "executor"
     return "report"
 
@@ -330,21 +360,99 @@ def route_after_report(state: AgentState) -> Literal["finalize", END]:
 
 # ── Graph 构建 ──────────────────────────────────────────────
 
+# ── Checkpoint Wrapper ──────────────────────────────────────
+
+async def _checkpoint_wrapper(
+    node_func: Callable,
+    node_name: str,
+    state: AgentState,
+) -> dict:
+    """节点包装器：执行前检查取消，执行后保存 checkpoint 并推送进度。"""
+    task_id = state.get("task_id", "")
+
+    # 1. 检查取消
+    if task_id:
+        await check_cancelled(task_id)
+
+        # 更新任务状态为 running
+        current = await task_manager.get_task(task_id)
+        if current and current.status.value == "queued":
+            await task_manager.set_running(task_id)
+
+    # 2. 推送节点开始
+    progress = calc_progress(node_name)
+    if task_id:
+        await publish_progress(task_id, "node_start", node=node_name, progress=progress)
+
+    # 3. 执行原始节点
+    try:
+        result = await node_func(state)
+    except Exception as e:
+        if task_id:
+            await publish_progress(task_id, "node_error", node=node_name, error=str(e))
+        raise
+
+    # 4. 合并结果 + 保存 checkpoint
+    merged = dict(state) | result
+    if task_id:
+        await save_checkpoint(task_id, node_name, merged)
+
+        # 更新 TaskManager 中的进度
+        await task_manager.update_progress(task_id, node_name, progress)
+
+        # 推送节点完成
+        intent = merged.get("intent", "")
+        await publish_progress(task_id, "node_complete", node=node_name, progress=progress, intent=intent)
+
+    return result
+
+
+def _wrap_all_nodes(redis: Optional[Redis] = None) -> dict[str, Callable]:
+    """创建所有节点的 checkpoint 包装版本。"""
+    wrap = lambda name, fn: (
+        lambda state: _checkpoint_wrapper(fn, name, state)
+    )
+    return {
+        "intent": wrap("intent", intent_node),
+        "retrieve": wrap("retrieve", retrieve_node),
+        "plan": wrap("plan", plan_node),
+        "executor": wrap("executor", executor_node),
+        "verify": wrap("verify", verify_node),
+        "analysis": wrap("analysis", analysis_node),
+        "sql": wrap("sql", sql_node),
+        "document": wrap("document", document_node),
+        "resume": wrap("resume", resume_node),
+        "report": wrap("report", report_node),
+        "finalize": wrap("finalize", finalize_node),
+    }
+
+
 def build_graph() -> StateGraph:
+    """构建标准 graph（无 checkpoint，向后兼容）。"""
+    nodes = {
+        "intent": intent_node, "retrieve": retrieve_node,
+        "plan": plan_node, "executor": executor_node, "verify": verify_node,
+        "analysis": analysis_node, "sql": sql_node,
+        "document": document_node, "resume": resume_node,
+        "report": report_node, "finalize": finalize_node,
+    }
+    return _build_graph(nodes)
+
+
+def build_checkpointed_graph(redis: Optional[Redis] = None) -> StateGraph:
+    """构建带 checkpoint 的 graph（arq worker 使用）。"""
+    logger.info("Building checkpointed graph (v2.1)")
+    nodes = _wrap_all_nodes(redis)
+    return _build_graph(nodes)
+
+
+def _build_graph(nodes: dict[str, Callable]) -> StateGraph:
+    """内部：构建 StateGraph 并注册节点/边。"""
     workflow = StateGraph(AgentState)
 
     # 节点注册
-    workflow.add_node("intent", intent_node)
-    workflow.add_node("retrieve", retrieve_node)
-    workflow.add_node("plan", plan_node)
-    workflow.add_node("executor", executor_node)
-    workflow.add_node("verify", verify_node)
-    workflow.add_node("analysis", analysis_node)
-    workflow.add_node("sql", sql_node)
-    workflow.add_node("document", document_node)     # 文档分析
-    workflow.add_node("resume", resume_node)         # 简历分析
-    workflow.add_node("report", report_node)
-    workflow.add_node("finalize", finalize_node)
+    for name, func in nodes.items():
+        workflow.add_node(name, func)
 
     # 边定义
     workflow.set_entry_point("intent")
@@ -357,7 +465,7 @@ def build_graph() -> StateGraph:
         {"plan": "plan", "analysis": "analysis", "sql": "sql", "document": "document", "resume": "resume"},
     )
 
-    # plan → executor → verify ↻ executor (验证失败回退)
+    # plan → executor → verify ↻ executor (验证失败回退，上限保护)
     workflow.add_edge("plan", "executor")
     workflow.add_conditional_edges(
         "executor",
@@ -373,8 +481,8 @@ def build_graph() -> StateGraph:
     # 分析节点 → report
     workflow.add_edge("analysis", "report")
     workflow.add_edge("sql", "report")
-    workflow.add_edge("document", "report")           # 文档分析 → report
-    workflow.add_edge("resume", "report")             # 简历分析 → report
+    workflow.add_edge("document", "report")
+    workflow.add_edge("resume", "report")
 
     # report → finalize → END
     workflow.add_conditional_edges(
@@ -387,5 +495,6 @@ def build_graph() -> StateGraph:
     return workflow.compile()
 
 
+# 兼容：标准 graph（无 checkpoint）
 analysis_graph = build_graph()
-logger.info("LangGraph workflow compiled successfully (v2: Plan→Execute→Verify)")
+logger.info("LangGraph workflow compiled successfully (v2.1: Plan→Execute→Verify + checkpoint support)")
