@@ -138,7 +138,7 @@ DataInsightAI/
 | 层级 | 技术 |
 |------|------|
 | Agent 框架 | LangGraph + LangChain |
-| LLM | DeepSeek V3（OpenAI 兼容接口） |
+| LLM | DeepSeek V4（OpenAI 兼容接口） |
 | 向量数据库 | ChromaDB |
 | Embedding | BAAI/bge-m3 |
 | 数据分析 | pandas + NumPy + SciPy + scikit-learn |
