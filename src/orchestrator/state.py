@@ -25,6 +25,8 @@ class AgentState(TypedDict, total=False):
     session_id: str
     trace_timings: dict[str, float]       # node_name → elapsed_seconds
     conversation_history: list[dict[str, str]]
+    conversation_summary: str             # LLM 生成的对话历史摘要
+    summary_generated_at: int             # 上次摘要覆盖到的消息索引
 
     # ── Intent ────────────────────────────────────────
     intent: str

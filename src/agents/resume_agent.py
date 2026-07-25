@@ -14,6 +14,7 @@ from loguru import logger
 from src.agents.base import BaseAgent
 from src.llm.client import llm_client
 from src.llm.prompts import SYSTEM_PROMPTS
+from src.utils.context_manager import context_manager
 
 
 class ResumeAgent(BaseAgent):
@@ -44,20 +45,11 @@ class ResumeAgent(BaseAgent):
         basic_metrics = self._calculate_basic_metrics(resume_text)
         role_hint = self._detect_target_role(resume_text)
 
-        # 截断处理：简历通常 500-3000 字，保留全部
-        max_text_len = 6000
-        resume_truncated = resume_text[:max_text_len]
-        if len(resume_text) > max_text_len:
-            resume_truncated += f"\n\n... (共 {len(resume_text)} 字符，截断至 {max_text_len})"
-
-        # 格式化对话历史
-        history_text = ""
-        if conversation_history:
-            parts = []
-            for m in conversation_history[-6:]:
-                role = "用户" if m["role"] == "user" else "AI"
-                parts.append(f"{role}: {m['content'][:200]}")
-            history_text = "\n".join(parts)
+        # 统一截断
+        resume_truncated = context_manager.truncate_text(resume_text, max_chars=6000)
+        history_text = context_manager.format_for_prompt(
+            conversation_history, max_tokens=1500
+        ) if conversation_history else ""
 
         # ── 根据问题类型选择 prompt ─────────────────
         if self._is_quick_query(user_query):

@@ -16,6 +16,7 @@ from src.orchestrator.state import AgentState
 from src.db.crud import save_conversation, save_report, get_conversation_history, save_feedback
 from src.rag.retriever import retriever
 from src.utils.metrics import analysis_duration, active_analyses
+from src.utils.context_manager import context_manager
 from src.tasks.models import TaskSubmitResponse
 from src.tasks.manager import task_manager
 from src.config import get_settings
@@ -52,8 +53,8 @@ class ApproveRequest(BaseModel):
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
-def _build_initial_state(request: ChatRequest) -> AgentState:
-    """构造初始 AgentState，注入对话历史。"""
+async def _build_initial_state(request: ChatRequest) -> AgentState:
+    """构造初始 AgentState，注入对话历史并触发上下文压缩。"""
     session_id = request.session_id or uuid.uuid4().hex
 
     # 加载历史对话
@@ -64,6 +65,34 @@ def _build_initial_state(request: ChatRequest) -> AgentState:
         if h.response:
             conversation_history.append({"role": "assistant", "content": h.response[:1000]})
 
+    # ── 上下文压缩：超过阈值触发 LLM 摘要 ──
+    conversation_summary = ""
+    if context_manager.should_summarize(conversation_history):
+        logger.info(f"Triggering summarization: {len(conversation_history)} messages")
+        try:
+            conversation_summary = await context_manager.summarize_conversation(
+                conversation_history,
+                existing_summary=None,
+            )
+        except Exception as e:
+            logger.warning(f"Summarization failed (will continue without summary): {e}")
+            conversation_summary = ""
+
+    # 裁剪对话历史
+    trimmed_history = context_manager.truncate_history(
+        conversation_history,
+        max_messages=context_manager.max_history * 2,
+        max_chars_per_message=1000,
+    )
+
+    # 为各 Agent 预计算上下文
+    context_slots = context_manager.assemble_context(
+        history=trimmed_history,
+        summary=conversation_summary,
+        documents=request.document_text if request.is_document else "",
+        agent_type="default",
+    )
+
     return {
         "request_id": uuid.uuid4().hex[:12],
         "session_id": session_id,
@@ -71,7 +100,9 @@ def _build_initial_state(request: ChatRequest) -> AgentState:
         "filepath": request.filepath,
         "schema_info": request.schema_info,
         "rag_context": "",
-        "conversation_history": conversation_history,
+        "conversation_history": trimmed_history,
+        "conversation_summary": conversation_summary,
+        "summary_generated_at": len(conversation_history),
         "is_document": request.is_document,
         "document_text": request.document_text,
         "document_tables": request.document_tables,
@@ -132,7 +163,7 @@ async def chat(request: ChatRequest):
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
-    initial_state = _build_initial_state(request)
+    initial_state = await _build_initial_state(request)
     session_id = initial_state["session_id"]
 
     # 尝试异步任务模式
@@ -211,7 +242,7 @@ async def chat_stream(request: ChatRequest):
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
-    initial_state = _build_initial_state(request)
+    initial_state = await _build_initial_state(request)
     session_id = initial_state["session_id"]
     active_analyses.inc()
     start = time.monotonic()

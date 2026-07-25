@@ -7,6 +7,7 @@ from loguru import logger
 from src.agents.base import BaseAgent
 from src.llm.client import llm_client
 from src.llm.prompts import SYSTEM_PROMPTS
+from src.utils.context_manager import context_manager
 
 
 class VerifyAgent(BaseAgent):
@@ -22,6 +23,12 @@ class VerifyAgent(BaseAgent):
         analysis_results = state.get("analysis_results", {})
         sql_results = state.get("sql_results", [])
         task_results = state.get("task_results", {})
+        conversation_summary = state.get("conversation_summary", "")
+        conversation_history = state.get("conversation_history", [])
+
+        recent_history = context_manager.format_for_prompt(
+            conversation_history, max_tokens=1000
+        ) if conversation_history else ""
 
         prompt = SYSTEM_PROMPTS["verify_agent"].format(
             question=user_query,
@@ -29,6 +36,8 @@ class VerifyAgent(BaseAgent):
             analysis_results=json.dumps(analysis_results, ensure_ascii=False, indent=2),
             sql_results=json.dumps(sql_results[:20], ensure_ascii=False) if sql_results else "无 SQL 结果",
             task_results=json.dumps({k: str(v)[:500] for k, v in task_results.items()}, ensure_ascii=False),
+            conversation_summary=conversation_summary or "",
+            recent_history=recent_history,
         )
 
         messages = [

@@ -8,6 +8,7 @@ from src.agents.base import BaseAgent
 from src.llm.client import llm_client
 from src.llm.prompts import SYSTEM_PROMPTS
 from src.tools.python_executor import python_executor
+from src.utils.context_manager import context_manager
 
 
 class DataAnalysisAgent(BaseAgent):
@@ -43,6 +44,12 @@ class DataAnalysisAgent(BaseAgent):
         schema_info = state.get("schema_info", {})
         filepath = state.get("filepath", "")
         rag_context = state.get("rag_context", "")
+        conversation_summary = state.get("conversation_summary", "")
+        conversation_history = state.get("conversation_history", [])
+
+        recent_history = context_manager.format_for_prompt(
+            conversation_history, max_tokens=2000
+        ) if conversation_history else ""
 
         # Level 1: 使用简化 prompt
         prompt_key = "simplified_analysis" if retry_level >= 1 else "data_analysis_agent"
@@ -50,6 +57,8 @@ class DataAnalysisAgent(BaseAgent):
             schema=json.dumps(schema_info, ensure_ascii=False, indent=2),
             question=user_query,
             rag_context=rag_context or "无相关知识",
+            conversation_summary=conversation_summary or "",
+            recent_history=recent_history,
         )
 
         messages = [

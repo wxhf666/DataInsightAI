@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     # ── Context ──────────────────────────────────────────
     max_conversation_history: int = 10
     context_max_tokens: int = 8000
+    context_summary_trigger: int = 12        # 对话消息数超过此值触发 LLM 摘要
+    context_summary_max_tokens: int = 500    # 摘要的最大 token 数
 
     model_config = {
         "env_file": ".env",

@@ -27,6 +27,10 @@ SYSTEM_PROMPTS = {
 相关知识（RAG检索）：
 {rag_context}
 
+{conversation_summary}
+
+{recent_history}
+
 请生成可执行的 Python 代码。规则：
 1. DataFrame 变量名为 `df`，已预先加载
 2. 分析结果用 `print()` 输出
@@ -74,6 +78,10 @@ LIMIT 10
 
     "reporter_agent": """你是一个数据分析报告撰写专家。根据分析结果，生成专业的 Markdown 格式报告。
 
+{conversation_summary}
+
+{recent_history}
+
 分析结果：
 {analysis_results}
 
@@ -111,6 +119,10 @@ LIMIT 10
 - RAG 知识：{rag_context}
 - 用户原始问题：{question}
 
+{conversation_summary}
+
+{recent_history}
+
 可用工具：
 1. python_analysis - Python 代码数据分析（适用于复杂统计、建模、异常检测、相关性分析）
 2. sql_query - SQL 查询（适用于过滤、聚合、排序、分组计算）
@@ -122,9 +134,23 @@ LIMIT 10
 3. 先执行数据查询/聚合，再执行可视化
 4. 复杂分析应拆分为多个独立子任务
 5. 每个任务只使用一个工具
+
+## 并行执行指南
+
+无依赖关系的任务会被自动并行执行，编写 depends_on 时请遵循：
+- 只有当任务 B **确实需要**任务 A 的输出时，才在 depends_on 中声明依赖
+- 无依赖的任务将被同时执行，请充分拆分为独立子任务以利用并行加速
+- 示例：
+  正确 ✓ — "加载销售表"和"加载客户表"无依赖，depends_on: []（两者并行执行）
+  正确 ✓ — "合并两表"依赖上述两步，depends_on: ["task_1", "task_2"]（等待两者完成后执行）
+  错误 ✗ — 所有任务都写 depends_on: []，即使是依赖任务（会导致依赖数据缺失）
 """,
 
     "verify_agent": """你是一个数据分析质量审核专家。评估分析结果是否正确、完整地回答了用户问题。
+
+{conversation_summary}
+
+{recent_history}
 
 用户问题：{question}
 
@@ -264,6 +290,22 @@ SQL 结果（前 20 行）：
 5. 引用原文时使用「」标记
 6. 使用 Markdown 格式，关键分数和数据用**粗体**标注
 7. 打分须有依据，量化成果率 = 含数字的要点数 / 总要点数
+""",
+
+    # ── 对话摘要 ──────────────────────────────────────
+    "conversation_summarizer": """你是一个对话摘要专家。将以下数据分析对话压缩为简洁的结构化摘要。
+
+{existing_summary_section}
+
+对话历史：
+{conversation_history}
+
+要求：
+1. 保留用户的核心分析问题和意图
+2. 保留 AI 的关键发现、数据指标和结论
+3. 保留使用的数据文件和分析方法
+4. 忽略闲聊和无关信息
+5. 输出不超过 400 字
 """,
 
     # ── 简化简历分析（token 有限时） ─────────────────

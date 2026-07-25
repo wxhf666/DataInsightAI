@@ -26,6 +26,7 @@ from src.tasks.checkpoint import save_checkpoint, check_cancelled
 from src.tasks.progress import publish_progress, calc_progress
 from src.tasks.manager import task_manager
 from src.db.redis_client import get_redis
+from src.utils.context_manager import context_manager
 import time
 
 # ── 常量 ──────────────────────────────────────────────────────
@@ -58,7 +59,7 @@ async def retrieve_node(state: AgentState) -> dict:
     # 文档类型：用文档内容构建检索上下文
     if state.get("is_document"):
         doc_text = state.get("document_text", "")
-        query = f"{query}\n\n文档内容片段: {doc_text[:2000]}"
+        query = f"{query}\n\n文档内容片段: {context_manager.truncate_text(doc_text, max_chars=2000)}"
 
     start = time.monotonic()
     context_docs = retriever.retrieve(query, top_k=3)
@@ -77,7 +78,12 @@ async def plan_node(state: AgentState) -> dict:
 
 
 async def executor_node(state: AgentState) -> dict:
-    """按 DAG 拓扑序逐个执行计划中的任务。"""
+    """按拓扑分层并行执行任务——同层无依赖任务通过 asyncio.gather 并行。
+
+    分层规则：
+      第 0 层: depends_on 为空的任务 → 全部并行
+      第 N 层: 依赖 0~N-1 层的任务 → 层内并行，层间串行
+    """
     logger.info("=== EXECUTOR NODE ===")
     tasks = state.get("task_plan", [])
     filepath = state.get("filepath", "")
@@ -85,66 +91,79 @@ async def executor_node(state: AgentState) -> dict:
     schema_info = state.get("schema_info", {})
     rag_context = state.get("rag_context", "")
     task_results = dict(state.get("task_results", {}))
+    task_id = state.get("task_id", "")
 
-    # 拓扑排序：按 depends_on 确定执行顺序
-    executed = set(task_results.keys())
     all_outputs: list[str] = []
     all_results: dict = {}
     any_success = False
 
-    # 最多重试所有未完成任务的轮数
-    for _round in range(3):
-        # v2.1: 每轮开始前检查取消标志
-        task_id = state.get("task_id", "")
+    # 跳过已执行的任务（checkpoint 恢复）
+    pending_tasks = [t for t in tasks if t["id"] not in task_results]
+    if not pending_tasks:
+        logger.info("All tasks already executed (from checkpoint), skipping")
+        return {
+            "task_results": task_results,
+            "analysis_output": state.get("analysis_output", ""),
+            "analysis_results": state.get("analysis_results", {}),
+            "analysis_success": state.get("analysis_success", False),
+        }
+
+    # 拓扑分层
+    try:
+        layers = _topological_layers(pending_tasks)
+    except ValueError as e:
+        logger.error(f"Task plan topology error: {e}")
+        return {
+            "task_results": task_results,
+            "analysis_output": "",
+            "analysis_results": {},
+            "analysis_success": False,
+            "error": str(e),
+        }
+
+    logger.info(f"Task plan split into {len(layers)} layer(s): "
+                f"{' | '.join('[' + ','.join(t['id'] for t in layer) + ']' for layer in layers)}")
+
+    for layer_idx, layer in enumerate(layers):
+        # v2.1: 每层开始前检查取消标志
         if task_id:
             try:
                 await check_cancelled(task_id)
             except Exception:
                 raise
 
-        remaining = [t for t in tasks if t["id"] not in executed]
-        if not remaining:
-            break
+        async def execute_one(task: dict):
+            """执行单个任务，内置指数退避重试。
 
-        for task in remaining:
-            # 检查依赖是否已满足
-            deps = task.get("depends_on", [])
-            if not all(d in executed for d in deps):
-                continue
-
+            返回 (task_id, result_dict | None, output_text, success)。
+            异常不会向上传播（由 gather return_exceptions 兜底）。
+            """
             tool_name = task.get("tool", "python_analysis")
             func = get_tool_func(tool_name)
             if func is None:
                 logger.warning(f"Unknown tool: {tool_name}, falling back to python_analysis")
                 func = get_tool_func("python_analysis")
 
-            retry_count = task.get("retry_count", 0)
             max_retries = task.get("max_retries", 3)
 
-            success = False
-            while retry_count < max_retries and not success:
+            for attempt in range(max_retries):
                 try:
                     if tool_name == "sql_query":
-                        # SQL Agent 生成 SQL + 执行
                         sql_state = {
                             "user_query": task.get("description", user_query),
                             "schema_info": schema_info,
                             "filepath": filepath,
                         }
                         sql_result = await sql_agent.execute(sql_state)
-                        task_results[task["id"]] = sql_result
                         if sql_result.get("sql_success"):
-                            all_results.update({"sql_" + task["id"]: sql_result.get("sql_results", [])})
-                            all_outputs.append(f"[SQL] {sql_result.get('sql_query', '')}\n行数: {len(sql_result.get('sql_results', []))}")
-                            success = True
+                            output = f"[SQL] {sql_result.get('sql_query', '')}\n行数: {len(sql_result.get('sql_results', []))}"
+                            return (task["id"], sql_result, output, True)
                     elif tool_name == "chart_generate":
                         chart_state = {"analysis_results": all_results}
                         chart_result = await _run_chart(chart_state)
-                        task_results[task["id"]] = chart_result
-                        all_outputs.append(f"[Chart] {len(chart_result.get('charts', []))} chart(s) generated")
-                        success = True
+                        output = f"[Chart] {len(chart_result.get('charts', []))} chart(s) generated"
+                        return (task["id"], chart_result, output, True)
                     else:
-                        # Python analysis
                         analysis_state = {
                             "user_query": task.get("description", user_query),
                             "schema_info": schema_info,
@@ -153,25 +172,49 @@ async def executor_node(state: AgentState) -> dict:
                         }
                         analysis_result = await data_analysis_agent.execute_with_retry(
                             analysis_state,
-                            retry_level=retry_count,
+                            retry_level=attempt,
                         )
-                        task_results[task["id"]] = analysis_result
                         if analysis_result.get("analysis_success"):
-                            all_outputs.append(analysis_result.get("analysis_output", ""))
-                            all_results.update(analysis_result.get("analysis_results", {}))
-                            success = True
+                            output = analysis_result.get("analysis_output", "")
+                            return (task["id"], analysis_result, output, True)
                 except Exception as e:
-                    logger.error(f"Task {task['id']} failed: {e}")
+                    logger.error(f"Task {task['id']} attempt {attempt + 1}/{max_retries} failed: {e}")
                     code_execution_errors.labels(agent=tool_name, error_type="runtime").inc()
 
-                if not success:
-                    retry_count += 1
-                    task["retry_count"] = retry_count
-                    logger.warning(f"Task {task['id']} retry {retry_count}/{max_retries}")
+                # 指数退避
+                if attempt < max_retries - 1:
+                    wait = 2 ** attempt
+                    logger.warning(f"Task {task['id']} retry {attempt + 1}/{max_retries} after {wait}s")
+                    await asyncio.sleep(wait)
 
-            if success:
+            # 所有重试均失败
+            logger.error(f"Task {task['id']} failed after {max_retries} attempts")
+            return (task["id"], None, "", False)
+
+        # ── 同层并行执行 ──────────────────────────
+        results = await asyncio.gather(
+            *(execute_one(t) for t in layer),
+            return_exceptions=True,
+        )
+
+        # ── 汇聚本层结果 ──────────────────────────
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error(f"Unexpected error in layer {layer_idx}: {result}")
+                continue
+
+            tid, tres, toutput, tsuccess = result
+            task_results[tid] = tres or {"error": "task failed"}
+            if toutput:
+                all_outputs.append(toutput)
+            if tsuccess and tres:
+                # SQL 结果合并
+                if tres.get("sql_success"):
+                    all_results.update({"sql_" + tid: tres.get("sql_results", [])})
+                # 分析结果合并
+                if tres.get("analysis_results"):
+                    all_results.update(tres.get("analysis_results", {}))
                 any_success = True
-            executed.add(task["id"])
 
     return {
         "task_results": task_results,
@@ -239,7 +282,7 @@ async def finalize_node(state: AgentState) -> dict:
         response_parts.append(task_md)
 
     if state.get("analysis_output"):
-        response_parts.append(f"## 分析结果\n\n```\n{state['analysis_output'][:2000]}\n```")
+        response_parts.append(f"## 分析结果\n\n```\n{context_manager.truncate_text(state['analysis_output'], max_chars=2000)}\n```")
 
     if state.get("sql_results"):
         cols = state.get("sql_columns", [])
@@ -277,6 +320,36 @@ async def finalize_node(state: AgentState) -> dict:
     active_analyses.dec()
 
     return {"final_response": final}
+
+
+# ── 拓扑分层 ────────────────────────────────────────────────
+
+def _topological_layers(task_plan: list[dict]) -> list[list[dict]]:
+    """将 task_plan 按依赖关系分层，每层内任务可并行执行。
+
+    第 0 层: depends_on 为空的任务
+    第 N 层: 依赖已完成层级的任务
+
+    检测循环依赖并抛出 ValueError。
+    """
+    remaining: dict[str, dict] = {t["id"]: t for t in task_plan}
+    layers: list[list[dict]] = []
+
+    while remaining:
+        layer = [
+            t for t in remaining.values()
+            if all(d not in remaining for d in t.get("depends_on", []))
+        ]
+        if not layer:
+            raise ValueError(
+                f"循环依赖或缺失依赖: {list(remaining.keys())}。"
+                f"请检查 depends_on 字段。"
+            )
+        layers.append(layer)
+        for t in layer:
+            del remaining[t["id"]]
+
+    return layers
 
 
 # ── 辅助函数 ────────────────────────────────────────────────

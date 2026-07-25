@@ -6,6 +6,7 @@ from loguru import logger
 from src.agents.base import BaseAgent
 from src.llm.client import llm_client
 from src.llm.prompts import SYSTEM_PROMPTS
+from src.utils.context_manager import context_manager
 
 
 class ReporterAgent(BaseAgent):
@@ -24,10 +25,18 @@ class ReporterAgent(BaseAgent):
         }
         rag_context = state.get("rag_context", "")
         user_query = state.get("user_query", "")
+        conversation_summary = state.get("conversation_summary", "")
+        conversation_history = state.get("conversation_history", [])
+
+        recent_history = context_manager.format_for_prompt(
+            conversation_history, max_tokens=2000
+        ) if conversation_history else ""
 
         prompt = SYSTEM_PROMPTS["reporter_agent"].format(
             analysis_results=json.dumps(analysis_results, ensure_ascii=False, indent=2),
             rag_context=rag_context or "无相关知识",
+            conversation_summary=conversation_summary or "",
+            recent_history=recent_history,
         )
 
         messages = [

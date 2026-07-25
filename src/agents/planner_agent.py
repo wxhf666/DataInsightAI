@@ -8,6 +8,7 @@ from src.agents.base import BaseAgent
 from src.llm.client import llm_client
 from src.llm.prompts import SYSTEM_PROMPTS
 from src.tools.registry import get_tools_for_llm
+from src.utils.context_manager import context_manager
 
 
 class PlannerAgent(BaseAgent):
@@ -23,6 +24,13 @@ class PlannerAgent(BaseAgent):
         intent = state.get("intent", "")
         sub_tasks = state.get("sub_tasks", [])
         rag_context = state.get("rag_context", "")
+        conversation_summary = state.get("conversation_summary", "")
+        conversation_history = state.get("conversation_history", [])
+
+        # 格式化近期对话历史
+        recent_history = context_manager.format_for_prompt(
+            conversation_history, max_tokens=2000
+        ) if conversation_history else ""
 
         prompt = SYSTEM_PROMPTS["planner_agent"].format(
             intent=intent,
@@ -30,6 +38,8 @@ class PlannerAgent(BaseAgent):
             schema=json.dumps(schema_info, ensure_ascii=False, indent=2),
             rag_context=rag_context or "无相关知识",
             question=user_query,
+            conversation_summary=conversation_summary or "",
+            recent_history=recent_history,
         )
 
         messages = [

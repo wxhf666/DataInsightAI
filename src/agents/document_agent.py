@@ -7,6 +7,7 @@ from loguru import logger
 from src.agents.base import BaseAgent
 from src.llm.client import llm_client
 from src.llm.prompts import SYSTEM_PROMPTS
+from src.utils.context_manager import context_manager
 
 
 class DocumentAnalysisAgent(BaseAgent):
@@ -24,20 +25,11 @@ class DocumentAnalysisAgent(BaseAgent):
         rag_context = state.get("rag_context", "")
         conversation_history = state.get("conversation_history", [])
 
-        # 截断过长文本以适配 token 限制
-        max_text_len = 8000
-        doc_text_truncated = doc_text[:max_text_len]
-        if len(doc_text) > max_text_len:
-            doc_text_truncated += f"\n\n... (文档共 {len(doc_text)} 字符，以上为前 {max_text_len} 字符)"
-
-        # 格式化对话历史
-        history_text = ""
-        if conversation_history:
-            history_parts = []
-            for m in conversation_history[-6:]:
-                role = "用户" if m["role"] == "user" else "AI"
-                history_parts.append(f"{role}: {m['content'][:300]}")
-            history_text = "\n".join(history_parts)
+        # 统一截断
+        doc_text_truncated = context_manager.truncate_text(doc_text, max_tokens=3000)
+        history_text = context_manager.format_for_prompt(
+            conversation_history, max_tokens=1500
+        ) if conversation_history else "无历史对话"
 
         prompt = SYSTEM_PROMPTS["document_agent"].format(
             question=user_query,
@@ -45,7 +37,7 @@ class DocumentAnalysisAgent(BaseAgent):
             document_tables=doc_tables or "（文档中无表格）",
             document_info=json.dumps(doc_info, ensure_ascii=False),
             rag_context=rag_context or "无相关知识",
-            history=history_text or "无历史对话",
+            history=history_text,
         )
 
         messages = [
