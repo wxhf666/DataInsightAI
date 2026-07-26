@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DataInsight AI — 原型图</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --card: #1a1d28;
+    --border: #2a2d3a;
+    --text: #e4e6ed;
+    --muted: #8b8fa3;
+    --accent: #6366f1;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --blue: #3b82f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  /* ── Header ─────────────────────── */
+  header {
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 100;
+  }
+  header h1 { font-size: 20px; font-weight: 700; }
+  header h1 span { color: var(--accent); }
+  .version { font-size: 12px; color: var(--muted); background: var(--border); padding: 2px 8px; border-radius: 4px; }
+
+  /* ── Tabs ───────────────────────── */
+  nav {
+    display: flex; gap: 4px; padding: 12px 24px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  nav button {
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    padding: 8px 16px; font-size: 14px; border-bottom: 2px solid transparent;
+    transition: all .2s;
+  }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ── Main Layout ────────────────── */
+  main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── Cards ──────────────────────── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  .card h3 { font-size: 16px; margin-bottom: 16px; }
+
+  /* ── Upload Zone ────────────────── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .2s;
+  }
+  .upload-zone:hover { border-color: var(--accent); background: rgba(99,102,241,.04); }
+  .upload-zone .icon { font-size: 40px; margin-bottom: 12px; }
+  .upload-zone .hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+  /* ── Input ──────────────────────── */
+  .input-row { display: flex; gap: 12px; margin-top: 16px; }
+  .input-row input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    color: var(--text);
+    font-size: 14px;
+    outline: none;
+  }
+  .input-row input:focus { border-color: var(--accent); }
+  .btn {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 12px 24px;
+    font-size: 14px;
+    cursor: pointer;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .btn:hover { opacity: .9; }
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+
+  /* ── Session List ───────────────── */
+  .session-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 12px; border-radius: 8px; cursor: pointer;
+    transition: background .15s;
+  }
+  .session-item:hover { background: rgba(99,102,241,.08); }
+  .session-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+  .session-item .title { flex: 1; font-size: 14px; }
+  .session-item .time { font-size: 12px; color: var(--muted); }
+
+  /* ── Task DAG ───────────────────── */
+  .dag { display: flex; flex-direction: column; gap: 8px; }
+  .dag-layer { display: flex; gap: 8px; align-items: flex-start; }
+  .dag-label { font-size: 11px; color: var(--muted); width: 50px; flex-shrink: 0; padding-top: 6px; }
+  .dag-node {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .dag-node.running { border-color: var(--amber); }
+  .dag-node.done { border-color: var(--green); }
+  .dag-node .status { font-size: 12px; }
+  .dag-arrow { display: flex; flex-direction: column; align-items: center; margin: 0 4px; color: var(--muted); font-size: 14px; }
+
+  /* ── Progress ───────────────────── */
+  .progress-bar {
+    height: 4px; background: var(--border); border-radius: 2px;
+    margin-top: 12px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), #818cf8);
+    border-radius: 2px;
+    transition: width .5s ease;
+  }
+
+  /* ── Grid ───────────────────────── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+
+  /* ── Chart Placeholder ──────────── */
+  .chart-placeholder {
+    height: 200px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex; align-items: flex-end; justify-content: center; gap: 16px;
+    padding: 24px 24px 16px;
+  }
+  .bar {
+    width: 40px;
+    background: linear-gradient(180deg, var(--accent), #818cf8);
+    border-radius: 4px 4px 0 0;
+    transition: height .6s ease;
+  }
+
+  /* ── Report ─────────────────────── */
+  .report h2 { font-size: 20px; margin-bottom: 16px; }
+  .report h3 { font-size: 16px; margin: 20px 0 8px; color: var(--accent); }
+  .report table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+  .report th, .report td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; }
+  .report th { background: var(--bg); font-weight: 600; }
+  .report .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 12px; font-weight: 600;
+  }
+  .badge-green { background: rgba(34,197,94,.15); color: var(--green); }
+  .badge-red { background: rgba(239,68,68,.15); color: var(--red); }
+
+  /* ── Radar Chart ────────────────── */
+  .radar-container {
+    display: flex; align-items: center; gap: 32px; padding: 16px 0;
+  }
+  .radar {
+    width: 200px; height: 200px;
+    position: relative;
+  }
+  .radar svg { width: 100%; height: 100%; }
+
+  /* ── Score Cards ────────────────── */
+  .score-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    text-align: center;
+  }
+  .score-card .score { font-size: 32px; font-weight: 700; color: var(--accent); }
+  .score-card .label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  /* ── Mobile Tweak ───────────────── */
+  @media (max-width: 768px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .input-row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span>DataInsight</span> AI</h1>
+  <span class="version">v0.4 原型</span>
+</header>
+
+<nav>
+  <button class="active" onclick="switchPanel('home')">📊 数据分析</button>
+  <button onclick="switchPanel('progress')">⚙️ 分析过程</button>
+  <button onclick="switchPanel('result')">📋 分析结果</button>
+  <button onclick="switchPanel('resume')">📄 简历分析</button>
+  <button onclick="switchPanel('document')">📝 文档问答</button>
+</nav>
+
+<main>
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- 页面 1：首页 — 数据分析 -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="panel active" id="panel-home">
+    <div class="grid-2">
+      <!-- 左：对话区 -->
+      <div style="display:flex; flex-direction:column; gap:20px;">
+        <div class="card" style="flex:1">
+          <h3>💬 对话</h3>
+          <div style="margin-bottom:16px;">
+            <div style="margin-bottom:12px;">
+              <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">用户 · 刚刚</div>
+              <div style="background:var(--bg);padding:10px 14px;border-radius:8px;font-size:14px;">
+                分析巴西 Olist 数据集中评分低于 3 分的订单有什么特征
+              </div>
+            </div>
+            <div style="margin-bottom:12px;">
+              <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">AI · 刚刚</div>
+              <div style="background:rgba(99,102,241,.06);padding:10px 14px;border-radius:8px;font-size:14px;border:1px solid rgba(99,102,241,.15);">
+                好的，我将分析低评分订单的特征。已生成 5 步分析计划，正在执行中...
+              </div>
+            </div>
+          </div>
+          <div class="input-row">
+            <input type="text" placeholder="输入你的分析问题..." value="分析巴西 Olist 数据集中评分低于 3 分的订单有什么特征">
+            <button class="btn">发送 ↵</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右：上传 + 会话 -->
+      <div style="display:flex; flex-direction:column; gap:20px;">
+        <div class="card">
+          <h3>📁 上传数据</h3>
+          <div class="upload-zone">
+            <div class="icon">📂</div>
+            <div style="font-weight:600;">点击或拖拽文件到此区域</div>
+            <div class="hint">支持 CSV / Excel (.xlsx) / PDF / Word (.docx)</div>
+          </div>
+          <div style="margin-top:12px;font-size:13px;color:var(--muted);">
+            ✅ olist_orders_dataset.csv — 已加载
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📋 会话历史</h3>
+          <div class="session-item">
+            <span class="dot"></span>
+            <span class="title">评分低于3分的订单特征分析</span>
+            <span class="time">刚刚</span>
+          </div>
+          <div class="session-item">
+            <span class="dot" style="background:var(--muted)"></span>
+            <span class="title">各品类月度销售额趋势</span>
+            <span class="time">1小时前</span>
+          </div>
+          <div class="session-item">
+            <span class="dot" style="background:var(--muted)"></span>
+            <span class="title">物流时效与评分相关性</span>
+            <span class="time">昨天</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- 页面 2：分析过程 — Task DAG + 进度 -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="panel" id="panel-progress">
+    <div class="card">
+      <h3>⚙️ 分析计划 — Plan</h3>
+      <div class="dag">
+        <div class="dag-layer">
+          <span class="dag-label">第 0 层</span>
+          <span class="dag-node done">
+            <span class="status">✅</span> t1: 加载订单表 (python_analysis)
+          </span>
+          <span class="dag-node done">
+            <span class="status">✅</span> t2: 加载客户表 (python_analysis)
+          </span>
+          <span style="font-size:11px;color:var(--muted);padding-top:6px;">← 并行执行</span>
+        </div>
+        <div style="text-align:center;color:var(--muted);font-size:18px;padding:2px 0;">↓</div>
+        <div class="dag-layer">
+          <span class="dag-label">第 1 层</span>
+          <span class="dag-node done">
+            <span class="status">✅</span> t3: 合并 + 筛选低评分订单 (sql_query)
+          </span>
+          <span style="font-size:11px;color:var(--muted);padding-top:6px;">depends_on: [t1, t2]</span>
+        </div>
+        <div style="text-align:center;color:var(--muted);font-size:18px;padding:2px 0;">↓</div>
+        <div class="dag-layer">
+          <span class="dag-label">第 2 层</span>
+          <span class="dag-node running">
+            <span class="status">⏳</span> t4: 低分订单多维特征分析 (python_analysis)
+          </span>
+          <span style="font-size:11px;color:var(--muted);padding-top:6px;">depends_on: [t3]</span>
+        </div>
+        <div style="text-align:center;color:var(--muted);font-size:18px;padding:2px 0;">↓</div>
+        <div class="dag-layer">
+          <span class="dag-label">第 3 层</span>
+          <span class="dag-node">
+            <span class="status">○</span> t5: 特征对比可视化 (chart_generate)
+          </span>
+          <span style="font-size:11px;color:var(--muted);padding-top:6px;">depends_on: [t4]</span>
+        </div>
+      </div>
+      <div class="progress-bar" style="margin-top:20px;">
+        <div class="progress-fill" style="width:66%"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--muted);">
+        <span>3/5 任务完成</span>
+        <span>当前: 低分订单多维特征分析</span>
+        <span>耗时: 12.3s</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🔍 实时输出</h3>
+      <pre style="background:var(--bg);border-radius:8px;padding:16px;font-size:13px;color:var(--muted);overflow-x:auto;white-space:pre-wrap;">>>> [t1] Loading olist_orders_dataset.csv...
+Shape: (99441, 15)
+Columns: order_id, customer_id, order_status, order_purchase_timestamp, ...
+
+>>> [t2] Loading olist_customers_dataset.csv...
+Shape: (99441, 5)
+
+>>> [t3] SQL: filtering review_score < 3...
+Found 12,837 low-score orders (12.9%)
+
+>>> [t4] Analyzing low-score order features...
+- Delivery delay: avg 8.3 days → late
+- Product category: "cama_mesa_banho" 占比最高
+- Seller location: SP state 集中</pre>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- 页面 3：分析结果 — 报告 + 图表 + SQL -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="panel" id="panel-result">
+    <div class="report" style="display:flex;flex-direction:column;gap:20px;">
+      <!-- 报告正文 -->
+      <div class="card">
+        <h2>📊 低评分订单特征分析报告</h2>
+
+        <h3>一、数据概况</h3>
+        <table>
+          <tr><th>指标</th><th>数值</th></tr>
+          <tr><td>总订单数</td><td>99,441</td></tr>
+          <tr><td>低评分订单（&lt;3分）</td><td>12,837（12.9%）</td></tr>
+          <tr><td>平均评分</td><td>4.09</td></tr>
+        </table>
+
+        <h3>二、关键发现</h3>
+        <table>
+          <tr><th>发现</th><th>数据</th><th>置信度</th></tr>
+          <tr>
+            <td>物流延迟是差评首要原因</td>
+            <td>低分订单平均延迟 <strong>8.3 天</strong>，高分订单仅 2.1 天</td>
+            <td><span class="badge badge-green">高</span></td>
+          </tr>
+          <tr>
+            <td>"床上用品浴室"品类差评率最高</td>
+            <td>差评率 18.7%，全品类均值 12.9%</td>
+            <td><span class="badge badge-green">高</span></td>
+          </tr>
+          <tr>
+            <td>圣保罗州卖家差评率明显更高</td>
+            <td>SP 卖家差评率 15.2% vs 非 SP 的 10.8%</td>
+            <td><span class="badge badge-red">中</span></td>
+          </tr>
+        </table>
+      </div>
+
+      <!-- 图表 -->
+      <div class="grid-2">
+        <div class="card">
+          <h3>📈 各品类差评率排名</h3>
+          <div class="chart-placeholder">
+            <div class="bar" style="height:180px;" title="床上用品 18.7%"></div>
+            <div class="bar" style="height:145px;" title="家具 15.2%"></div>
+            <div class="bar" style="height:120px;" title="电子产品 12.1%"></div>
+            <div class="bar" style="height:100px;" title="运动 10.5%"></div>
+            <div class="bar" style="height:80px;" title="美妆 8.3%"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px;">
+            <span>床上</span><span>家具</span><span>电子</span><span>运动</span><span>美妆</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🚚 物流延迟 vs 评分</h3>
+          <div class="chart-placeholder" style="padding-top:40px;">
+            <svg viewBox="0 0 240 120" style="width:100%;height:160px;">
+              <polyline fill="none" stroke="#6366f1" stroke-width="2"
+                points="10,110 50,100 90,85 130,65 170,40 210,25"/>
+              <circle cx="10" cy="110" r="3" fill="#6366f1"/>
+              <circle cx="50" cy="100" r="3" fill="#6366f1"/>
+              <circle cx="90" cy="85" r="3" fill="#6366f1"/>
+              <circle cx="130" cy="65" r="3" fill="#6366f1"/>
+              <circle cx="170" cy="40" r="3" fill="#6366f1"/>
+              <circle cx="210" cy="25" r="3" fill="#6366f1"/>
+              <text x="10" y="125" fill="#8b8fa3" font-size="9">0</text>
+              <text x="100" y="125" fill="#8b8fa3" font-size="9">5天</text>
+              <text x="210" y="125" fill="#8b8fa3" font-size="9">10天+</text>
+            </svg>
+          </div>
+          <div style="font-size:12px;color:var(--muted);text-align:center;margin-top:8px;">
+            延迟天数 ↑ → 评分 ↓ （相关系数 r = -0.72）
+          </div>
+        </div>
+      </div>
+
+      <!-- SQL结果 -->
+      <div class="card">
+        <h3>🗄️ SQL 查询结果（前 5 行）</h3>
+        <table>
+          <tr><th>category</th><th>total_orders</th><th>low_score</th><th>rate</th></tr>
+          <tr><td>cama_mesa_banho</td><td>8,421</td><td>1,575</td><td>18.7%</td></tr>
+          <tr><td>moveis_decoracao</td><td>7,234</td><td>1,099</td><td>15.2%</td></tr>
+          <tr><td>informatica_acessorios</td><td>6,512</td><td>788</td><td>12.1%</td></tr>
+          <tr><td>esporte_lazer</td><td>5,890</td><td>618</td><td>10.5%</td></tr>
+          <tr><td>beleza_saude</td><td>5,234</td><td>434</td><td>8.3%</td></tr>
+        </table>
+      </div>
+
+      <!-- 验证 -->
+      <div class="card">
+        <h3>✅ 质量验证</h3>
+        <div class="grid-3">
+          <div class="score-card"><div class="score">95%</div><div class="label">相关性</div></div>
+          <div class="score-card"><div class="score">90%</div><div class="label">完整性</div></div>
+          <div class="score-card"><div class="score">88%</div><div class="label">准确性</div></div>
+        </div>
+      </div>
+
+      <div class="input-row">
+        <input type="text" placeholder="追问分析...">
+        <button class="btn">继续追问</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- 页面 4：简历分析 -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="panel" id="panel-resume">
+    <div class="grid-2">
+      <div>
+        <div class="card">
+          <h3>📤 上传简历</h3>
+          <div class="upload-zone">
+            <div class="icon">📄</div>
+            <div style="font-weight:600;">上传 PDF / Word 简历</div>
+            <div class="hint">自动识别简历内容，支持中英文</div>
+          </div>
+          <div class="input-row" style="margin-top:16px;">
+            <input type="text" placeholder="或粘贴目标岗位 JD（可选）">
+            <button class="btn">开始分析</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📊 综合评分 — B+ (78分)</h3>
+          <div class="radar-container">
+            <div class="radar">
+              <svg viewBox="0 0 100 100">
+                <polygon points="50,10 90,30 82,70 50,90 18,70 10,30" fill="none" stroke="#2a2d3a" stroke-width="1"/>
+                <polygon points="50,15 80,32 75,62 50,78 25,62 20,32" fill="none" stroke="#2a2d3a" stroke-width="0.5"/>
+                <polygon points="50,20 70,35 68,55 50,66 32,55 30,35" fill="none" stroke="#2a2d3a" stroke-width="0.5"/>
+                <polygon points="50,15 85,33 78,60 50,74 22,60 15,33"
+                  fill="rgba(99,102,241,0.15)" stroke="#6366f1" stroke-width="1.5"/>
+                <circle cx="50" cy="15" r="1.5" fill="#6366f1"/><circle cx="85" cy="33" r="1.5" fill="#6366f1"/>
+                <circle cx="78" cy="60" r="1.5" fill="#6366f1"/><circle cx="50" cy="74" r="1.5" fill="#6366f1"/>
+                <circle cx="22" cy="60" r="1.5" fill="#6366f1"/><circle cx="15" cy="33" r="1.5" fill="#6366f1"/>
+                <text x="45" y="6" fill="#8b8fa3" font-size="6">格式</text>
+                <text x="86" y="35" fill="#8b8fa3" font-size="6">内容</text>
+                <text x="75" y="63" fill="#8b8fa3" font-size="6">经历</text>
+                <text x="32" y="63" fill="#8b8fa3" font-size="6">关键词</text>
+                <text x="8" y="35" fill="#8b8fa3" font-size="6">表达</text>
+                <text x="42" y="85" fill="#8b8fa3" font-size="6">量化率</text>
+              </svg>
+            </div>
+            <div>
+              <div style="font-size:13px;margin-bottom:4px;">格式规范 <span style="color:var(--green)">8/10</span></div>
+              <div style="font-size:13px;margin-bottom:4px;">内容完整性 <span style="color:var(--amber)">10/15</span></div>
+              <div style="font-size:13px;margin-bottom:4px;">经历质量 <span style="color:var(--amber)">20/30</span></div>
+              <div style="font-size:13px;margin-bottom:4px;">关键词匹配 <span style="color:var(--amber)">9/15</span></div>
+              <div style="font-size:13px;margin-bottom:4px;">语言表达 <span style="color:var(--green)">8/10</span></div>
+              <div style="font-size:13px;margin-bottom:4px;">成果量化率 <span style="color:var(--red)">6/15</span></div>
+              <div style="font-size:13px;">JD 匹配度 <span style="color:var(--blue)">3/5</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>✏️ 逐段修改建议</h3>
+        <div style="margin-bottom:16px;">
+          <div style="font-size:12px;color:var(--amber);margin-bottom:4px;">⚠️ 工作经历 — 缺乏量化成果</div>
+          <div style="background:var(--bg);padding:10px;border-radius:6px;font-size:13px;margin-bottom:8px;">
+            <div style="color:var(--red);margin-bottom:4px;">原文：</div>
+            「负责分析销售数据并撰写报告」
+          </div>
+          <div style="background:rgba(34,197,94,.06);padding:10px;border-radius:6px;font-size:13px;border:1px solid rgba(34,197,94,.15);">
+            <div style="color:var(--green);margin-bottom:4px;">修改：</div>
+            「主导电商销售数据分析项目，通过 RFM 模型识别高价值客户群，推动 Q3 复购率从 12% 提升至 18%」
+          </div>
+        </div>
+        <div style="margin-bottom:16px;">
+          <div style="font-size:12px;color:var(--amber);margin-bottom:4px;">⚠️ 技能 — 关键词密度不足</div>
+          <div style="background:var(--bg);padding:10px;border-radius:6px;font-size:13px;margin-bottom:8px;">
+            <div style="color:var(--red);margin-bottom:4px;">原文：</div>
+            「会使用 Python、SQL」
+          </div>
+          <div style="background:rgba(34,197,94,.06);padding:10px;border-radius:6px;font-size:13px;border:1px solid rgba(34,197,94,.15);">
+            <div style="color:var(--green);margin-bottom:4px;">修改：</div>
+            「Python (pandas/scikit-learn/matplotlib)、SQL (窗口函数/CTE/性能优化)、Tableau、A/B Testing」
+          </div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--green);margin-bottom:4px;">✅ 教育背景 — 格式规范</div>
+          <div style="background:var(--bg);padding:10px;border-radius:6px;font-size:13px;">
+            无需修改
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- 页面 5：文档问答 -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="panel" id="panel-document">
+    <div class="grid-2">
+      <div>
+        <div class="card">
+          <h3>📤 上传文档</h3>
+          <div class="upload-zone">
+            <div class="icon">📝</div>
+            <div style="font-weight:600;">上传 PDF / Word 文档</div>
+            <div class="hint">支持 50MB 以内，自动解析文字和表格</div>
+          </div>
+          <div style="margin-top:12px;font-size:13px;color:var(--muted);">
+            ✅ Q2季度业务分析报告.docx — 已加载 (12,340字)
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📋 文档摘要</h3>
+          <div style="font-size:14px;line-height:1.8;">
+            <p><strong>背景：</strong>本文档为 2026年Q2 季度业务分析报告，涵盖销售、物流、客户满意度三个维度。</p>
+            <p><strong>核心内容：</strong></p>
+            <ul style="padding-left:20px;font-size:13px;">
+              <li>Q2 总销售额 ¥2.3 亿，环比增长 12.4%</li>
+              <li>物流时效改善，平均配送从 5.2 天降至 3.8 天</li>
+              <li>客户满意度 NPS 从 42 提升至 56</li>
+              <li>华东区贡献了 43% 的营收增长</li>
+            </ul>
+            <p><strong>结论：</strong>建议 Q3 重点投入华东物流仓储，推广会员体系以进一步提升复购率。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;flex-direction:column;">
+        <h3>💬 追问</h3>
+        <div style="flex:1;margin-bottom:16px;">
+          <div style="margin-bottom:12px;">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">用户</div>
+            <div style="background:var(--bg);padding:10px 14px;border-radius:8px;font-size:14px;">
+              华东区具体哪些城市增长最快？
+            </div>
+          </div>
+          <div style="margin-bottom:12px;">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">AI · 引用文档第 3 段</div>
+            <div style="background:rgba(99,102,241,.06);padding:10px 14px;border-radius:8px;font-size:14px;border:1px solid rgba(99,102,241,.15);">
+              根据文档第 3 段表格，华东区增长最快的 3 个城市：<br>
+              1. <strong>杭州</strong> — 环比增长 38.2%<br>
+              2. <strong>南京</strong> — 环比增长 25.7%<br>
+              3. <strong>苏州</strong> — 环比增长 21.3%<br>
+              报告提到这主要得益于 6 月新开的 3 个前置仓。
+            </div>
+          </div>
+        </div>
+        <div class="input-row">
+          <input type="text" placeholder="在文档中追问...">
+          <button class="btn">发送</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+function switchPanel(name) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+}
+</script>
+
+</body>
+</html>
